@@ -2,6 +2,31 @@
 {% block title %}{{ title_tag }}{% endblock %}
 
 {% block content %}
+<style>
+.chrow { display: flex; align-items: stretch; gap: 8px; margin: 4px 0; }
+.chrow .chlink { flex: 1 1 auto; }
+.wb-export { flex: 0 0 auto; align-self: center; white-space: nowrap;
+    padding: 6px 12px; border: 1px solid #3a6; border-radius: 6px;
+    color: #2a7; text-decoration: none; font-size: 0.85rem; }
+.wb-export:hover { background: #2a7; color: #fff; }
+.wb-export.building { opacity: 0.6; pointer-events: none; }
+.wb-build { flex: 0 0 auto; align-self: center; white-space: nowrap;
+    padding: 6px 12px; border: 1px solid #36a; border-radius: 6px;
+    color: #36a; text-decoration: none; font-size: 0.85rem; }
+.wb-build:hover { background: #36a; color: #fff; }
+.wb-chapters-btn { flex: 0 0 auto; align-self: center; white-space: nowrap;
+    padding: 6px 10px; border: 1px solid #bbb; border-radius: 6px; background: none;
+    color: #555; cursor: pointer; font-size: 0.85rem; }
+.wb-chapters-btn:hover { background: #eee; }
+.wb-chapters { margin: 2px 0 10px 12px; padding: 6px 0; }
+.wb-chapters .muted { color: #888; font-size: 0.85rem; padding: 4px 0; }
+.wb-chrow { display: flex; align-items: center; gap: 8px; padding: 4px 0;
+    font-size: 0.9rem; flex-wrap: wrap; }
+.wb-chrow .lbl { flex: 0 0 5.5rem; color: #333; }
+.wb-chrow input { width: 4rem; padding: 3px 5px; border: 1px solid #ccc; border-radius: 4px; }
+.wb-chrow .pg { color: #999; }
+</style>
+
 {% if lang_code == "jp" %}
     {% with cover=cover_jp display_title=jptit %}
     <div id="mainimagec" style="background:url('/covers/{{ cover }}') no-repeat;background-size:cover;background-position:center;">
@@ -62,11 +87,21 @@
     </div>
     <div id="vol{{ forloop.counter0 }}" {% if not vol.open %}style="display:none;"{% endif %}>
         {% for ch in vol.chapters %}
+            <div class="chrow">
             {% if lang_code == "jp" %}
-            <a href="{{ base_path }}?lang=jp&chen=0&chjp={{ ch.index }}&enp=0&jpp=0#img_store"><div class="chsingle">{{ ch.name }}</div></a>
+            <a class="chlink" href="{{ base_path }}?lang=jp&chen=0&chjp={{ ch.index }}&enp=0&jpp=0#img_store"><div class="chsingle">{{ ch.name }}</div></a>
             {% else %}
-            <a href="{{ base_path }}?lang=en&chen={{ ch.index }}&chjp=0&enp=0&jpp=0#img_store"><div class="chsingle">{{ ch.name }}</div></a>
+            <a class="chlink" href="{{ base_path }}?lang=en&chen={{ ch.index }}&chjp=0&enp=0&jpp=0#img_store"><div class="chsingle">{{ ch.name }}</div></a>
             {% endif %}
+            <button type="button" class="wb-chapters-btn" data-vol="{{ ch.index }}"
+                    data-volname="{{ ch.name }}"
+                    title="List detected chapters in this volume">Chapters ▾</button>
+            <a class="wb-build" href="/workbook/{{ enid }}/builder?chjp={{ ch.index }}"
+               title="Open the interactive workbook builder for this volume">🛠 Builder</a>
+            <a class="wb-export" href="/workbook/{{ enid }}?chjp={{ ch.index }}"
+               title="Export the whole volume as a Japanese study workbook PDF">📖 Whole volume</a>
+            </div>
+            <div class="wb-chapters" id="wbch{{ ch.index }}" style="display:none;"></div>
         {% endfor %}
     </div>
     {% endfor %}
@@ -81,6 +116,78 @@ function bmToggleVol(i, btn) {
     if (v.style.display === 'none') { v.style.display = 'block'; if (arrow) arrow.textContent = 'M'; }
     else { v.style.display = 'none'; if (arrow) arrow.textContent = 'W'; }
 }
+// Workbook export is a synchronous build (OCR cleanup + furigana + PDF render),
+// so give immediate feedback and let the browser handle the download response.
+var WB_ENID = "{{ enid }}";
+
+function wbBuilding(a) {
+    var orig = a.textContent;
+    a.classList.add('building');
+    a.textContent = '⏳ Building…';
+    setTimeout(function () { a.classList.remove('building'); a.textContent = orig; }, 60000);
+}
+
+document.querySelectorAll('.wb-export').forEach(function (a) {
+    a.addEventListener('click', function () { wbBuilding(a); });
+});
+
+// Per-volume "Chapters" toggle: lazy-load detected chapter ranges and render an
+// editable [start–end] page row + export button for each (ranges are ~85-90%
+// accurate, so they're editable to fix the occasional merged chapter).
+function wbRenderChapters(box, vol, volname, data) {
+    box.innerHTML = '';
+    if (!data.chapters || !data.chapters.length) {
+        var m = document.createElement('div');
+        m.className = 'muted';
+        m.textContent = 'No chapters detected (one-shot / no markers) — use “Whole volume”.';
+        box.appendChild(m);
+        return;
+    }
+    data.chapters.forEach(function (c) {
+        var row = document.createElement('div');
+        row.className = 'wb-chrow';
+        row.innerHTML =
+            '<span class="lbl">Chapter ' + c.n + '</span>' +
+            'pages <input type="number" min="1" max="' + data.n_pages + '" value="' + (c.start + 1) + '">' +
+            ' – <input type="number" min="1" max="' + data.n_pages + '" value="' + (c.end + 1) + '">' +
+            ' <span class="pg">of ' + data.n_pages + '</span>' +
+            ' <a class="wb-export" href="#">📖 Export</a>';
+        var ins = row.querySelectorAll('input');
+        var link = row.querySelector('.wb-export');
+        link.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            var s = Math.max(1, parseInt(ins[0].value, 10) || 1) - 1;       // -> 0-based
+            var e = Math.min(data.n_pages, parseInt(ins[1].value, 10) || data.n_pages) - 1;
+            var label = volname + ' · Chapter ' + c.n;
+            wbBuilding(link);
+            window.location.href = '/workbook/' + WB_ENID + '?chjp=' + vol +
+                '&start=' + s + '&end=' + e + '&label=' + encodeURIComponent(label);
+        });
+        box.appendChild(row);
+    });
+}
+
+document.querySelectorAll('.wb-chapters-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var vol = btn.getAttribute('data-vol');
+        var box = document.getElementById('wbch' + vol);
+        if (box.style.display === 'none') {
+            box.style.display = 'block';
+            if (!box.dataset.loaded) {
+                box.innerHTML = '<div class="muted">Detecting chapters…</div>';
+                fetch('/workbook/' + WB_ENID + '/chapters?chjp=' + vol)
+                    .then(function (r) { return r.json(); })
+                    .then(function (data) {
+                        box.dataset.loaded = '1';
+                        wbRenderChapters(box, vol, btn.getAttribute('data-volname'), data);
+                    })
+                    .catch(function () { box.innerHTML = '<div class="muted">Could not load chapters.</div>'; });
+            }
+        } else {
+            box.style.display = 'none';
+        }
+    });
+});
 document.getElementById('meta-toggle').addEventListener('click', function () {
     var m = document.getElementById('metac');
     var span = this.querySelector('span');

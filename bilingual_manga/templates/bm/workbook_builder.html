@@ -1,0 +1,355 @@
+{% extends "bm/base.html" %}
+{% block title %}{{ title_tag }}{% endblock %}
+
+{% block content %}
+<style>
+.wbb-wrap { display: flex; gap: 16px; align-items: flex-start;
+    padding: 12px 4vw; box-sizing: border-box; }
+.wbb-controls { flex: 0 0 360px; max-width: 360px; }
+.wbb-preview { flex: 1 1 auto; min-width: 0; position: sticky; top: 12px; }
+@media (max-width: 900px) { .wbb-wrap { flex-direction: column; }
+    .wbb-controls, .wbb-preview { flex: 1 1 auto; max-width: none; width: 100%; } }
+
+.wbb-h1 { font-size: 1.3rem; margin: 0 0 2px; }
+.wbb-sub { color: #888; font-size: 0.85rem; margin: 0 0 12px; }
+.wbb-card { border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px;
+    margin-bottom: 12px; }
+.wbb-card h3 { margin: 0 0 8px; font-size: 0.95rem; color: #444; }
+.wbb-row { display: flex; align-items: center; gap: 8px; margin: 6px 0;
+    flex-wrap: wrap; font-size: 0.9rem; }
+.wbb-row label { color: #333; }
+.wbb-controls select, .wbb-controls input[type=number] {
+    padding: 4px 6px; border: 1px solid #ccc; border-radius: 5px; }
+.wbb-controls select { width: 100%; }
+.wbb-controls input[type=number] { width: 4.5rem; }
+.wbb-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.wbb-preset { padding: 4px 9px; border: 1px solid #bbb; border-radius: 14px;
+    background: none; color: #555; cursor: pointer; font-size: 0.8rem; }
+.wbb-preset:hover { background: #eee; }
+.wbb-muted { color: #999; font-size: 0.82rem; }
+
+/* Filmstrip */
+.wbb-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 6px; max-height: 340px; overflow-y: auto; padding: 4px;
+    border: 1px solid #eee; border-radius: 6px; }
+.wbb-thumb { position: relative; aspect-ratio: 2/3; border: 2px solid transparent;
+    border-radius: 4px; overflow: hidden; cursor: pointer; background: #f4f4f4; }
+.wbb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wbb-thumb .pn { position: absolute; left: 2px; bottom: 2px; font-size: 0.62rem;
+    background: rgba(0,0,0,0.6); color: #fff; padding: 0 4px; border-radius: 3px; }
+.wbb-thumb.out { opacity: 0.3; }
+.wbb-thumb.inrange { border-color: #2a7; }
+.wbb-thumb.excluded img { opacity: 0.25; filter: grayscale(1); }
+.wbb-thumb.excluded::after { content: "✕"; position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.4rem; color: #c33; font-weight: bold; }
+.wbb-thumb .mk { position: absolute; top: 2px; width: 18px; height: 18px;
+    border: none; border-radius: 3px; background: rgba(0,0,0,0.55); color: #fff;
+    font-size: 0.72rem; line-height: 1; cursor: pointer; display: none; padding: 0; }
+.wbb-thumb .mk-s { left: 2px; } .wbb-thumb .mk-e { right: 2px; }
+.wbb-thumb:hover .mk { display: block; }
+.wbb-thumb .mk:hover { background: #2a7; }
+
+.wbb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.wbb-btn { padding: 8px 14px; border-radius: 6px; border: 1px solid #2a7;
+    background: #2a7; color: #fff; cursor: pointer; font-size: 0.9rem;
+    text-decoration: none; display: inline-block; }
+.wbb-btn:hover { background: #248c5e; }
+.wbb-btn.secondary { background: none; color: #2a7; }
+.wbb-btn.secondary:hover { background: #eafaf2; }
+.wbb-btn[disabled] { opacity: 0.5; pointer-events: none; }
+
+.wbb-pane { border: 1px solid #ddd; border-radius: 8px; overflow: hidden;
+    background: #fafafa; }
+.wbb-pane-head { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 6px 10px; border-bottom: 1px solid #eee; font-size: 0.85rem; }
+.wbb-stale { color: #c80; font-size: 0.8rem; display: none; }
+.wbb-stale.show { display: inline; }
+.wbb-frame { width: 100%; height: 78vh; border: 0; background: #fff; }
+.wbb-spin { padding: 30px; text-align: center; color: #888; }
+</style>
+
+<div class="wbb-wrap">
+  <!-- Controls -->
+  <div class="wbb-controls">
+    <p class="wbb-h1">📖 Workbook builder</p>
+    <p class="wbb-sub">{{ entit }}</p>
+
+    <div class="wbb-card">
+      <h3>Volume &amp; range</h3>
+      <div class="wbb-row">
+        <select id="wbb-vol"></select>
+      </div>
+      <div class="wbb-row">
+        <label>Pages</label>
+        <input type="number" id="wbb-start" min="1"> –
+        <input type="number" id="wbb-end" min="1">
+        <span class="wbb-muted" id="wbb-of"></span>
+      </div>
+      <div class="wbb-presets" id="wbb-presets">
+        <button type="button" class="wbb-preset" data-whole>Whole volume</button>
+      </div>
+      <p class="wbb-muted" style="margin:8px 0 0;">
+        Hover a page for <b>[</b> set-start / <b>]</b> set-end; click a page to
+        exclude it.</p>
+    </div>
+
+    <div class="wbb-card">
+      <h3>Pages <span class="wbb-muted" id="wbb-count"></span></h3>
+      <div class="wbb-strip" id="wbb-strip"></div>
+    </div>
+
+    <div class="wbb-card">
+      <h3>Back matter</h3>
+      <div class="wbb-row"><label><input type="checkbox" id="wbb-vocab" checked> Vocabulary summary</label></div>
+      <div class="wbb-row"><label><input type="checkbox" id="wbb-exercises" checked> Exercises + answer key</label></div>
+      <div class="wbb-row">
+        <label><input type="checkbox" id="wbb-llm"> Reading-comprehension questions</label>
+      </div>
+      <div class="wbb-row" id="wbb-llm-opts" style="display:none;">
+        <label>How many</label>
+        <input type="number" id="wbb-nq" min="1" max="20" value="8">
+        <span class="wbb-muted">via {{ llm_model }} (PDF only)</span>
+      </div>
+    </div>
+
+    <div class="wbb-card">
+      <h3>Title</h3>
+      <div class="wbb-row">
+        <input type="text" id="wbb-label" placeholder="(auto from volume / range)"
+               style="flex:1 1 auto; padding:5px 7px; border:1px solid #ccc; border-radius:5px;">
+      </div>
+    </div>
+  </div>
+
+  <!-- Preview -->
+  <div class="wbb-preview">
+    <div class="wbb-actions" style="margin-bottom:10px;">
+      <button type="button" class="wbb-btn" id="wbb-refresh">Update preview</button>
+      <a class="wbb-btn secondary" id="wbb-download" href="#">⬇ Download PDF</a>
+      <span class="wbb-stale" id="wbb-stale">preview is out of date — click “Update preview”</span>
+    </div>
+    <div class="wbb-pane">
+      <div class="wbb-pane-head">
+        <span class="wbb-muted">Live print preview (no comprehension questions — those build into the PDF)</span>
+      </div>
+      <iframe class="wbb-frame" id="wbb-frame" title="Workbook preview"
+              srcdoc="<body style='font:14px sans-serif;color:#888;padding:40px;text-align:center'>Set a page range, then click <b>Update preview</b>.<br><br>Tip: pick a chapter preset — previewing a whole 100+ page volume is slow.</body>"></iframe>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script id="wbb-data" type="application/json">{{ volumes_json|safe }}</script>
+<script>
+(function () {
+  var ENID = "{{ enid }}";
+  var VOLUMES = JSON.parse(document.getElementById('wbb-data').textContent || '[]');
+  var $ = function (id) { return document.getElementById(id); };
+
+  var state = {
+    vol: {{ initial_vol }},
+    start: 0,            // 0-based, inclusive
+    end: 0,             // 0-based, inclusive
+    excluded: new Set() // 0-based absolute page indices
+  };
+
+  function curPages() { return (VOLUMES[state.vol] || {}).pages || []; }
+
+  // -- volume selector -------------------------------------------------------
+  VOLUMES.forEach(function (v, i) {
+    var o = document.createElement('option');
+    o.value = i; o.textContent = v.name + '  (' + v.pages.length + ' pages)';
+    $('wbb-vol').appendChild(o);
+  });
+  $('wbb-vol').value = state.vol;
+
+  function resetRangeToWhole() {
+    state.start = 0;
+    state.end = Math.max(0, curPages().length - 1);
+    state.excluded.clear();
+  }
+
+  function selectVolume(i) {
+    state.vol = i;
+    resetRangeToWhole();
+    loadPresets();
+    renderAll();
+  }
+
+  $('wbb-vol').addEventListener('change', function () {
+    selectVolume(parseInt(this.value, 10) || 0);
+  });
+
+  // -- range inputs ----------------------------------------------------------
+  function clampRange() {
+    var n = curPages().length;
+    state.start = Math.min(Math.max(0, state.start), Math.max(0, n - 1));
+    state.end = Math.min(Math.max(state.start, state.end), Math.max(0, n - 1));
+  }
+  $('wbb-start').addEventListener('change', function () {
+    state.start = (parseInt(this.value, 10) || 1) - 1;
+    if (state.end < state.start) state.end = state.start;
+    clampRange(); renderAll();
+  });
+  $('wbb-end').addEventListener('change', function () {
+    state.end = (parseInt(this.value, 10) || 1) - 1;
+    if (state.start > state.end) state.start = state.end;
+    clampRange(); renderAll();
+  });
+
+  // -- filmstrip -------------------------------------------------------------
+  function renderStrip() {
+    var strip = $('wbb-strip');
+    strip.innerHTML = '';
+    curPages().forEach(function (url, i) {
+      var t = document.createElement('div');
+      t.className = 'wbb-thumb';
+      t.innerHTML =
+        '<button class="mk mk-s" title="Range starts here">[</button>' +
+        '<button class="mk mk-e" title="Range ends here">]</button>' +
+        '<img loading="lazy" src="' + url + '" alt="p' + (i + 1) + '">' +
+        '<span class="pn">' + (i + 1) + '</span>';
+      // exclude toggle (only meaningful inside the range)
+      t.querySelector('img').addEventListener('click', function () {
+        if (i < state.start || i > state.end) return;
+        if (state.excluded.has(i)) state.excluded.delete(i);
+        else state.excluded.add(i);
+        renderAll();
+      });
+      t.querySelector('.mk-s').addEventListener('click', function (e) {
+        e.stopPropagation();
+        state.start = i; if (state.end < i) state.end = i;
+        clampRange(); renderAll();
+      });
+      t.querySelector('.mk-e').addEventListener('click', function (e) {
+        e.stopPropagation();
+        state.end = i; if (state.start > i) state.start = i;
+        clampRange(); renderAll();
+      });
+      strip.appendChild(t);
+    });
+  }
+
+  function paintStrip() {
+    var thumbs = $('wbb-strip').children;
+    for (var i = 0; i < thumbs.length; i++) {
+      var t = thumbs[i];
+      var inRange = (i >= state.start && i <= state.end);
+      t.classList.toggle('out', !inRange);
+      t.classList.toggle('inrange', inRange && !state.excluded.has(i));
+      t.classList.toggle('excluded', inRange && state.excluded.has(i));
+    }
+  }
+
+  // -- presets (detected chapters) ------------------------------------------
+  function loadPresets() {
+    var box = $('wbb-presets');
+    box.querySelectorAll('.wbb-preset[data-ch]').forEach(function (b) { b.remove(); });
+    fetch('/workbook/' + ENID + '/chapters?chjp=' + state.vol)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        (d.chapters || []).forEach(function (c) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'wbb-preset'; b.dataset.ch = '1';
+          b.textContent = 'Ch ' + c.n;
+          b.title = 'pages ' + (c.start + 1) + '–' + (c.end + 1);
+          b.addEventListener('click', function () {
+            state.start = c.start; state.end = c.end; state.excluded.clear();
+            if (!$('wbb-label').value)
+              $('wbb-label').placeholder = (VOLUMES[state.vol].name) + ' · Chapter ' + c.n;
+            clampRange(); renderAll();
+          });
+          box.appendChild(b);
+        });
+      })
+      .catch(function () {});
+  }
+  document.querySelector('.wbb-preset[data-whole]').addEventListener('click', function () {
+    resetRangeToWhole(); renderAll();
+  });
+
+  // -- comprehension toggle --------------------------------------------------
+  $('wbb-llm').addEventListener('change', function () {
+    $('wbb-llm-opts').style.display = this.checked ? 'flex' : 'none';
+    markStale();
+  });
+  ['wbb-vocab', 'wbb-exercises', 'wbb-nq', 'wbb-label'].forEach(function (id) {
+    $(id).addEventListener('change', markStale);
+  });
+
+  // -- query string ----------------------------------------------------------
+  function buildQS(forPdf) {
+    var p = new URLSearchParams();
+    p.set('chjp', state.vol);
+    p.set('start', state.start);
+    p.set('end', state.end);
+    var ex = Array.from(state.excluded).filter(function (i) {
+      return i >= state.start && i <= state.end;
+    }).sort(function (a, b) { return a - b; });
+    if (ex.length) p.set('exclude', ex.join(','));
+    if (!$('wbb-vocab').checked) p.set('vocab', '0');
+    if (!$('wbb-exercises').checked) p.set('exercises', '0');
+    if ($('wbb-label').value.trim()) p.set('label', $('wbb-label').value.trim());
+    if (forPdf && $('wbb-llm').checked) {
+      p.set('llm', '1'); p.set('nq', parseInt($('wbb-nq').value, 10) || 8);
+    }
+    return p.toString();
+  }
+
+  // -- preview / download ----------------------------------------------------
+  var stale = false;
+  function markStale() {
+    stale = true; $('wbb-stale').classList.add('show');
+    syncDownload();   // keep the PDF link live for every edit, not just range ones
+  }
+  function selectedCount() {
+    return Math.max(0, state.end - state.start + 1 - state.excluded.size);
+  }
+  function refreshPreview() {
+    var n = selectedCount();
+    if (n > 30 && !confirm('Preview ' + n + ' pages? Building a large range is slow '
+        + '(box-erase + image embed per page). OK to continue.')) return;
+    stale = false; $('wbb-stale').classList.remove('show');
+    $('wbb-frame').removeAttribute('srcdoc');
+    $('wbb-frame').src = '/workbook/' + ENID + '/preview?' + buildQS(false);
+    syncDownload();
+  }
+  function syncDownload() {
+    $('wbb-download').href = '/workbook/' + ENID + '?' + buildQS(true);
+  }
+  $('wbb-refresh').addEventListener('click', refreshPreview);
+  $('wbb-download').addEventListener('click', function () {
+    // keep the PDF link in sync at click time (covers un-refreshed edits)
+    syncDownload();
+  });
+
+  // -- render orchestration --------------------------------------------------
+  function renderInputs() {
+    var n = curPages().length;
+    $('wbb-start').max = n; $('wbb-end').max = n;
+    $('wbb-start').value = state.start + 1;
+    $('wbb-end').value = state.end + 1;
+    $('wbb-of').textContent = 'of ' + n;
+    var span = state.end - state.start + 1 - state.excluded.size;
+    $('wbb-count').textContent = '— ' + Math.max(0, span) + ' selected';
+  }
+  function renderAll() {
+    renderInputs();
+    paintStrip();
+    syncDownload();
+    markStale();
+  }
+
+  // init
+  resetRangeToWhole();
+  renderStrip();
+  loadPresets();
+  renderAll();
+  // No auto-build on load: a whole volume can be 100+ pages, which is slow to
+  // assemble. The user picks a range/chapter, then clicks "Update preview".
+  syncDownload();
+})();
+</script>
+{% endblock %}

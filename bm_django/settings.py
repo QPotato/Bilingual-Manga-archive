@@ -106,3 +106,33 @@ BM_OCR_DIR = BASE_DIR / "ocr"
 
 # Port the app is intended to run on (the original used 3000).
 BM_DEFAULT_PORT = 3000
+
+# --------------------------------------------------------------------------- #
+# Workbook export
+# --------------------------------------------------------------------------- #
+# The "Export workbook PDF" feature turns BM bubble OCR + matched EN pages into
+# a printable Japanese study workbook, in-process via the vendored
+# bilingual_manga.workbook_engine package (BM-catalog path: no OCR/clean/
+# translate, so no torch/pcleaner — only fugashi/jamdict/weasyprint).
+#
+# Hard cap on pages per export so a 200-page volume can't tie up a worker for
+# minutes by accident; 0 disables the cap.
+BM_WORKBOOK_MAX_PAGES = int(os.environ.get("BM_WORKBOOK_MAX_PAGES", "0"))
+
+# Reading-comprehension questions use the vendored LLM module (DeepSeek by
+# default). The API key is read from $DEEPSEEK_API_KEY if set, else from this
+# file (defaults to the key already present in the sibling manga-to-workbook
+# project). The file holds just the raw `sk-...` key.
+BM_DEEPSEEK_KEY_FILE = os.environ.get(
+    "BM_DEEPSEEK_KEY_FILE",
+    str(BASE_DIR.parent / "manga-to-workbook" / "DEEPSEEK_API_KEY"),
+)
+# Default LLM model for comprehension (deepseek-chat | deepseek-reasoner | opus | ...).
+BM_WORKBOOK_LLM_MODEL = os.environ.get("BM_WORKBOOK_LLM_MODEL", "deepseek-chat")
+
+# Per-page artifact cache (panel order, box-erased practice image, furigana/kanji
+# payload). Re-previewing overlapping ranges in the workbook builder then only
+# rebuilds changed pages. Keyed by source image + OCR boxes, so it's safe to keep
+# across runs; delete the folder to clear it. Empty string disables caching.
+BM_WORKBOOK_CACHE_DIR = os.environ.get(
+    "BM_WORKBOOK_CACHE_DIR", str(BASE_DIR / "workbook_cache"))

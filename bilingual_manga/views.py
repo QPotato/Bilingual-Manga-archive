@@ -257,6 +257,145 @@ def manga_detail(request, slug):
 
 
 # --------------------------------------------------------------------------- #
+# Workbook export (manga-to-workbook study PDF for a chapter)
+# --------------------------------------------------------------------------- #
+def _title_for(enid):
+    return next(
+        (t.get("entit") for t in data.get_titles() if str(t.get("enid")) == str(enid)),
+        "",
+    ) or ""
+
+
+def _int_or(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def workbook_chapters(request, enid):
+    """JSON: the detected story chapters (page-index ranges) for one volume, for
+    the reader's editable per-chapter export UI. ``chjp`` selects the volume."""
+    import json as _json
+    from . import workbook as wb_export
+
+    record = data.find_manga_by_id(enid)
+    if record is None:
+        raise Http404("Not found")
+    ch = _int_or(request.GET.get("chjp", request.GET.get("ch")), 0)
+    try:
+        seg = wb_export.chapter_segments(record, ch)
+    except ValueError as exc:
+        return HttpResponse(str(exc), status=400, content_type="text/plain; charset=utf-8")
+    return HttpResponse(_json.dumps(seg), content_type="application/json")
+
+
+def _parse_exclude(request):
+    """?exclude=10,14,15 -> {10, 14, 15} (page indices to drop)."""
+    raw = request.GET.get("exclude", "")
+    return {n for n in (_int_or(p) for p in raw.split(",") if p.strip()) if n is not None}
+
+
+def _parse_sections(request):
+    """Back-matter toggles from ?vocab=0&exercises=0 (default: all on)."""
+    def flag(name):
+        return request.GET.get(name, "1") not in ("0", "false", "off")
+    return {"vocab": flag("vocab"), "exercises": flag("exercises")}
+
+
+def _parse_comprehension(request):
+    """?llm=1 (default model) or ?llm=<model>, with ?nq=<count>; None if off."""
+    llm = request.GET.get("llm")
+    if not llm or llm == "0":
+        return None
+    from django.conf import settings as _s
+    model = llm if llm not in ("1", "on", "true") else getattr(
+        _s, "BM_WORKBOOK_LLM_MODEL", "deepseek-chat")
+    return {"model": model, "n": _int_or(request.GET.get("nq"), 8)}
+
+
+def _workbook_args(request):
+    """Common build args shared by export + preview."""
+    return {
+        "page_start": _int_or(request.GET.get("start")),
+        "page_end": _int_or(request.GET.get("end")),
+        "label": request.GET.get("label") or None,
+        "exclude": _parse_exclude(request),
+        "sections": _parse_sections(request),
+    }
+
+
+def workbook_export(request, enid):
+    """Render a study workbook PDF and return it as a download. ``chjp`` selects
+    the JP volume; ``start``/``end`` restrict to one chapter; ``exclude`` drops
+    pages; ``vocab``/``exercises`` toggle back matter; ``llm``/``nq`` add
+    comprehension questions; ``label`` overrides the PDF chapter title."""
+    from . import workbook as wb_export
+
+    record = data.find_manga_by_id(enid)
+    if record is None:
+        raise Http404("Not found")
+    ch = _int_or(request.GET.get("chjp", request.GET.get("ch")), 0)
+    try:
+        pdf, filename = wb_export.export_chapter_pdf(
+            record, ch, _title_for(enid),
+            comprehension=_parse_comprehension(request), **_workbook_args(request))
+    except (ValueError, RuntimeError) as exc:
+        return HttpResponse(f"Workbook export failed: {exc}", status=500,
+                            content_type="text/plain; charset=utf-8")
+
+    resp = HttpResponse(pdf, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+def workbook_preview(request, enid):
+    """Live HTML print-preview of the workbook for the current selection — the
+    exact markup the PDF is built from. The LLM is skipped (preview stays fast);
+    comprehension is shown as a placeholder note instead."""
+    from . import workbook as wb_export
+
+    record = data.find_manga_by_id(enid)
+    if record is None:
+        raise Http404("Not found")
+    ch = _int_or(request.GET.get("chjp", request.GET.get("ch")), 0)
+    try:
+        html = wb_export.preview_html(record, ch, _title_for(enid), **_workbook_args(request))
+    except (ValueError, RuntimeError) as exc:
+        return HttpResponse(f"Preview failed: {exc}", status=500,
+                            content_type="text/plain; charset=utf-8")
+    return HttpResponse(html, content_type="text/html; charset=utf-8")
+
+
+def workbook_builder(request, enid):
+    """Interactive workbook-builder page: pick a JP volume, set the page range,
+    click pages to exclude them, toggle back matter / comprehension, see a live
+    print-preview, then download the study PDF. Reuses the reader's data layer
+    (volume page lists + /ipfs thumbnails) but not its one-page reader UI."""
+    import json as _json
+
+    record = data.find_manga_by_id(enid)
+    if record is None:
+        raise Http404("Not found")
+    jp = data.build_reader_payload(record)["jp"]
+    volumes = [
+        {"name": jp["names"][i] if i < len(jp["names"]) else f"Volume {i + 1}",
+         "index": i, "pages": jp["chapters"][i]}
+        for i in range(len(jp["chapters"]))
+    ]
+    ch = _int_or(request.GET.get("chjp"), 0)
+    entit = _title_for(enid)
+    return render(request, "bm/workbook_builder.html", {
+        "enid": enid,
+        "entit": entit,
+        "title_tag": f"{entit or 'Workbook'} — Workbook builder",
+        "volumes_json": _json.dumps(volumes),
+        "initial_vol": ch if 0 <= ch < len(volumes) else 0,
+        "llm_model": getattr(settings, "BM_WORKBOOK_LLM_MODEL", "deepseek-chat"),
+    })
+
+
+# --------------------------------------------------------------------------- #
 # IPFS image serving (tars assumed already present; extracted on demand)
 # --------------------------------------------------------------------------- #
 def ipfs_file(request, rel_path):

@@ -1,1 +1,13 @@
 Django>=4.2,<6.0
+
+# Study-workbook export (bilingual_manga/workbook_engine, BM-catalog path).
+# CPU-light only — no torch/pcleaner/transformers (BM mode skips OCR/clean/
+# translate). WeasyPrint additionally needs the GTK3 runtime on Windows.
+fugashi==1.5.2
+unidic-lite==1.0.8     # MeCab dictionary for fugashi (furigana + POS)
+jaconv==0.5.0          # kana conversion for furigana placement
+jamdict==0.1a11.post2  # offline JMdict JA->EN glosses for vocab lists
+jamdict-data==1.5      # bundled JMdict database (~125 MB)
+weasyprint==69.0       # workbook PDF render
+pillow==12.2.0         # box-erase practice page
+numpy                  # panel detection (reading order)

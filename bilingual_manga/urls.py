@@ -14,6 +14,11 @@ urlpatterns = [
     path("manga-release/<path:slug>", views.filter_release, name="release"),
     # Reader / detail
     path("manga/<path:slug>", views.manga_detail, name="manga"),
+    # Study-workbook PDF export (manga-to-workbook integration)
+    path("workbook/<str:enid>", views.workbook_export, name="workbook_export"),
+    path("workbook/<str:enid>/builder", views.workbook_builder, name="workbook_builder"),
+    path("workbook/<str:enid>/chapters", views.workbook_chapters, name="workbook_chapters"),
+    path("workbook/<str:enid>/preview", views.workbook_preview, name="workbook_preview"),
     # Image + data serving (files assumed already present on disk)
     path("ipfs/<path:rel_path>", views.ipfs_file, name="ipfs_file"),
     path("covers/<path:rel_path>", views.cover_file, name="cover_file"),

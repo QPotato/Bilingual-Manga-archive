@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+db.sqlite3
+
+# BM data & binaries (fetched from the cdn/manga torrents, not source)
+/ipfs_cache/
+/tar_ipfs/
+/ocr/
+/manga_cover/
+/wp-content/
+/individual_manga_torrents/
+/cdn.zip
+/cdn/
+/json/BM_data.manga_data.json
+
+# Workbook engine artifacts
+/workbook_cache/
